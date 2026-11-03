@@ -8,9 +8,13 @@
 #include <QWidget>
 #include <QString>
 #include <QList>
+#include <QHash>
 
 class QTreeWidget;
+class QTreeWidgetItem;
 class QTextBrowser;
+class QLineEdit;
+class QLabel;
 
 struct LearningTopic {
     QString id;        // stable id, e.g. "git-what-is"
@@ -33,8 +37,19 @@ public:
     // Current topic title shown in the content area (empty if none).
     QString currentTopicTitle() const;
 
+    // Number of topics currently visible in the tree (after filtering).
+    int visibleTopicCount() const;
+    // Ids passing the current filter, in catalogue order.
+    QStringList visibleTopicIds() const;
+
+    // Programmatic search, mirroring what the search box does.
+    void setSearchQuery(const QString &query);
+    QString searchQuery() const;
+    bool searchHasNoResults() const;
+
 private slots:
     void onTopicActivated(const QString &id);
+    void applyFilter(const QString &query);
 
 private:
     void buildTopicTree();
@@ -42,8 +57,12 @@ private:
 
     QTreeWidget *m_topicTree;
     QTextBrowser *m_content;
+    QLineEdit *m_search = nullptr;
+    QLabel *m_noResults = nullptr;
     QList<LearningTopic> m_topics;
+    QHash<QString, QString> m_searchIndex;   // topic id -> lowercased plain text
     QString m_currentId;
+    QString m_query;
 };
 
 #endif // LEARNINGWIDGET_H

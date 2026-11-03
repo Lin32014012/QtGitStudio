@@ -9,10 +9,19 @@
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QTextBrowser>
+#include <QTextDocumentFragment>
+#include <QLineEdit>
+#include <QLabel>
 #include <QDialog>
 #include <QPushButton>
 #include "LearningWidget.h"
 #include "MainWindow.h"
+
+// Plain text of a topic body: searching must see what the reader sees, not
+// HTML attribute names like "style=".
+static QString learningPlainOf(const QString &html) {
+    return QTextDocumentFragment::fromHtml(html).toPlainText().toLower();
+}
 
 class TestLearningMode : public QObject {
     Q_OBJECT
@@ -199,6 +208,122 @@ private slots:
         }
         QVERIFY2(leaves >= 70,
                  qPrintable(QString("expected >=70 leaves, got %1").arg(leaves)));
+    }
+
+    void searchFiltersByTitle() {
+        LearningWidget widget;
+        const int total = widget.visibleTopicCount();
+        QVERIFY2(total > 10, qPrintable(QStringLiteral("only %1 topics").arg(total)));
+
+        widget.setSearchQuery(QStringLiteral("rebase"));
+        const QStringList ids = widget.visibleTopicIds();
+        QVERIFY(!ids.isEmpty());
+        QVERIFY2(ids.size() < total, "search did not narrow the list");
+
+        // Survivors must genuinely contain the needle; dropped ones must not.
+        for (const LearningTopic &topic : LearningWidget::topics()) {
+            const bool hit = topic.title.contains(QStringLiteral("rebase"), Qt::CaseInsensitive)
+                || topic.group.contains(QStringLiteral("rebase"), Qt::CaseInsensitive)
+                || learningPlainOf(topic.contentHtml).contains(QStringLiteral("rebase"));
+            if (ids.contains(topic.id)) {
+                QVERIFY2(hit, qPrintable(topic.id + " kept but does not contain the query"));
+            } else {
+                QVERIFY2(!hit, qPrintable(topic.id + " matches but was filtered out"));
+            }
+        }
+    }
+
+    void searchMatchesBodyText() {
+        LearningWidget widget;
+        // "三方" only occurs in the body of the three-way comparison topic, so
+        // a title-only implementation fails here.
+        widget.setSearchQuery(QStringLiteral("三方"));
+        QVERIFY2(widget.visibleTopicIds().contains(QStringLiteral("conflict-three-way")),
+                 qPrintable(widget.visibleTopicIds().join(QLatin1Char(','))));
+
+        // HTML attributes must not be searchable: "style=" appears in the tags
+        // of nearly every topic, so a raw-HTML search would return everything.
+        LearningWidget raw;
+        raw.setSearchQuery(QStringLiteral("style="));
+        LearningWidget reference;
+        QVERIFY2(raw.visibleTopicCount() < reference.visibleTopicCount(),
+                 "search matched raw HTML attributes instead of visible text");
+    }
+
+    void searchIsCaseInsensitive() {
+        LearningWidget widget;
+        widget.setSearchQuery(QStringLiteral("REBASE"));
+        const int upper = widget.visibleTopicCount();
+        QVERIFY(upper > 0);
+        widget.setSearchQuery(QStringLiteral("rebase"));
+        QCOMPARE(widget.visibleTopicCount(), upper);
+    }
+
+    void clearingSearchRestoresEverything() {
+        LearningWidget widget;
+        const int total = widget.visibleTopicCount();
+        widget.setSearchQuery(QStringLiteral("merge"));
+        QVERIFY(widget.visibleTopicCount() < total);
+        widget.setSearchQuery(QString());
+        QCOMPARE(widget.visibleTopicCount(), total);
+        QCOMPARE(widget.visibleTopicIds().size(), total);
+        QVERIFY(!widget.searchHasNoResults());
+    }
+
+    void searchWithoutHitsShowsPlaceholder() {
+        LearningWidget widget;
+        widget.setSearchQuery(QStringLiteral("zzzz-no-such-topic-zzzz"));
+        QCOMPARE(widget.visibleTopicCount(), 0);
+        QVERIFY(widget.searchHasNoResults());
+
+        auto *hint = widget.findChild<QLabel *>(QStringLiteral("learningNoResults"));
+        QVERIFY(hint != nullptr);
+        QVERIFY(!hint->isHidden());
+
+        widget.setSearchQuery(QString());
+        QVERIFY(!widget.searchHasNoResults());
+        QVERIFY(hint->isHidden());
+    }
+
+    void searchHidesGroupsWithoutMatches() {
+        LearningWidget widget;
+        widget.setSearchQuery(QStringLiteral("rebase"));
+
+        auto *tree = widget.findChild<QTreeWidget *>(QStringLiteral("learningTopicTree"));
+        QVERIFY(tree != nullptr);
+
+        int visibleGroups = 0;
+        for (int i = 0; i < tree->topLevelItemCount(); ++i) {
+            QTreeWidgetItem *group = tree->topLevelItem(i);
+            if (group->isHidden()) {
+                continue;
+            }
+            ++visibleGroups;
+            int shown = 0;
+            for (int j = 0; j < group->childCount(); ++j) {
+                if (!group->child(j)->isHidden()) {
+                    ++shown;
+                }
+            }
+            QVERIFY2(shown > 0, qPrintable(QStringLiteral("empty group left visible: ")
+                                           + group->text(0)));
+        }
+        QVERIFY(visibleGroups > 0);
+    }
+
+    void searchBoxIsWiredToFiltering() {
+        LearningWidget widget;
+        auto *box = widget.findChild<QLineEdit *>(QStringLiteral("learningSearch"));
+        QVERIFY(box != nullptr);
+        QVERIFY(!box->placeholderText().isEmpty());
+
+        const int total = widget.visibleTopicCount();
+        box->setText(QStringLiteral("rebase"));    // simulates typing
+        QVERIFY(widget.visibleTopicCount() < total);
+        QCOMPARE(widget.searchQuery(), QStringLiteral("rebase"));
+
+        box->clear();
+        QCOMPARE(widget.visibleTopicCount(), total);
     }
 
     void mainWindowEntryRestored() {

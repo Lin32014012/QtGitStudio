@@ -2,10 +2,15 @@
 // only - desktop style (tree + rich text), no network/account.
 #include "LearningWidget.h"
 
+#include "Theme.h"
+
 #include <QTreeWidget>
 #include <QTreeWidgetItem>
 #include <QTextBrowser>
+#include <QTextDocumentFragment>
 #include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
 #include <QSplitter>
 #include <QVBoxLayout>
 #include <QMap>
@@ -523,8 +528,30 @@ LearningWidget::LearningWidget(QWidget *parent)
     m_content->setObjectName("learningContent");
     m_content->setOpenExternalLinks(false);
 
+    // Search sits above the tree, in its own column, so the tree keeps the
+    // full height for scrolling.
+    m_search = new QLineEdit(this);
+    m_search->setObjectName("learningSearch");
+    m_search->setPlaceholderText(QStringLiteral("搜索知识点（标题或正文）…"));
+    m_search->setClearButtonEnabled(true);
+    m_search->setToolTip(QStringLiteral("按标题、分类或正文内容过滤左侧知识点。"));
+
+    m_noResults = new QLabel(QStringLiteral("没有匹配的知识点"), this);
+    m_noResults->setObjectName("learningNoResults");
+    m_noResults->setProperty("role", QStringLiteral("meta"));
+    m_noResults->setAlignment(Qt::AlignCenter);
+    m_noResults->hide();
+
+    auto *left = new QWidget(this);
+    auto *leftLayout = new QVBoxLayout(left);
+    leftLayout->setContentsMargins(0, 0, 0, 0);
+    leftLayout->setSpacing(6);
+    leftLayout->addWidget(m_search);
+    leftLayout->addWidget(m_topicTree, 1);
+    leftLayout->addWidget(m_noResults);
+
     auto *splitter = new QSplitter(Qt::Horizontal, this);
-    splitter->addWidget(m_topicTree);
+    splitter->addWidget(left);
     splitter->addWidget(m_content);
     splitter->setStretchFactor(0, 0);
     splitter->setStretchFactor(1, 1);
@@ -535,6 +562,24 @@ LearningWidget::LearningWidget(QWidget *parent)
     layout->addWidget(splitter);
 
     buildTopicTree();
+    // Plain text per topic, so searching inside the body does not match HTML
+    // tags and does not re-parse the markup on every keystroke.
+    m_searchIndex.clear();
+    for (const LearningTopic &topic : m_topics) {
+        const QString plain = QTextDocumentFragment::fromHtml(topic.contentHtml).toPlainText();
+        m_searchIndex.insert(topic.id, plain.toLower());
+    }
+    connect(m_search, &QLineEdit::textChanged,
+            this, &LearningWidget::applyFilter);
+
+    // Screenshot / QA scaffolding: pre-fill the query so the filtered state can
+    // be captured without typing. Inert unless the variable is set.
+    const QString initialSearch =
+        qEnvironmentVariable("QTGITSTUDIO_LEARNING_SEARCH");
+    if (!initialSearch.isEmpty()) {
+        m_search->setText(initialSearch);
+    }
+
     // v4-P6-10: select the first valid topic by default so the content
     // area is never an empty blank page when the dialog opens.
     if (!m_topics.isEmpty()) {
@@ -581,6 +626,98 @@ void LearningWidget::buildTopicTree() {
         item->setData(0, Qt::UserRole, topic.id);
     }
     m_topicTree->expandAll();
+}
+
+void LearningWidget::applyFilter(const QString &query) {
+    m_query = query;
+    const QString needle = query.trimmed().toLower();
+
+    // Walk the topics, not the tree, so an empty query restores the exact
+    // catalogue order without depending on widget state.
+    QHash<QString, bool> matches;
+    int visible = 0;
+    for (const LearningTopic &topic : m_topics) {
+        const bool hit = needle.isEmpty()
+            || topic.title.toLower().contains(needle)
+            || topic.group.toLower().contains(needle)
+            || m_searchIndex.value(topic.id).contains(needle);
+        matches.insert(topic.id, hit);
+        if (hit) {
+            ++visible;
+        }
+    }
+
+    for (int i = 0; i < m_topicTree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem *group = m_topicTree->topLevelItem(i);
+        bool anyChild = false;
+        for (int j = 0; j < group->childCount(); ++j) {
+            QTreeWidgetItem *row = group->child(j);
+            const bool hit = matches.value(row->data(0, Qt::UserRole).toString(), false);
+            row->setHidden(!hit);
+            anyChild = anyChild || hit;
+        }
+        // A group with nothing left would just be a dead header.
+        group->setHidden(!anyChild);
+        if (anyChild) {
+            group->setExpanded(true);
+        }
+    }
+
+    if (m_noResults) {
+        m_noResults->setVisible(visible == 0 && !needle.isEmpty());
+    }
+    if (m_topicTree) {
+        m_topicTree->setVisible(!(visible == 0 && !needle.isEmpty()));
+    }
+}
+
+int LearningWidget::visibleTopicCount() const {
+    int count = 0;
+    for (int i = 0; i < m_topicTree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem *group = m_topicTree->topLevelItem(i);
+        for (int j = 0; j < group->childCount(); ++j) {
+            if (!group->child(j)->isHidden()) {
+                ++count;
+            }
+        }
+    }
+    return count;
+}
+
+QStringList LearningWidget::visibleTopicIds() const {
+    QStringList ids;
+    for (int i = 0; i < m_topicTree->topLevelItemCount(); ++i) {
+        QTreeWidgetItem *group = m_topicTree->topLevelItem(i);
+        if (group->isHidden()) {
+            continue;
+        }
+        for (int j = 0; j < group->childCount(); ++j) {
+            QTreeWidgetItem *row = group->child(j);
+            if (row->isHidden()) {
+                continue;
+            }
+            ids.append(row->data(0, Qt::UserRole).toString());
+        }
+    }
+    return ids;
+}
+
+void LearningWidget::setSearchQuery(const QString &query) {
+    if (m_search) {
+        m_search->setText(query);   // triggers applyFilter through textChanged
+    } else {
+        applyFilter(query);
+    }
+}
+
+QString LearningWidget::searchQuery() const {
+    return m_query;
+}
+
+bool LearningWidget::searchHasNoResults() const {
+    // isHidden() rather than isVisible(): the latter is always false while the
+    // widget tree is not shown yet, which would make this untestable offscreen.
+    return m_noResults && !m_noResults->isHidden();
 }
 
 bool LearningWidget::selectTopic(const QString &id) {

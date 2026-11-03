@@ -790,6 +790,11 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     connect(m_learnButton, &QPushButton::clicked,
             this, &MainWindow::onLearnModeClicked);
     // Screenshot / QA scaffolding - inert unless the variable is set.
+    // Opens the learning dialog without driving the mouse; the search box can
+    // be pre-filled with QTGITSTUDIO_LEARNING_SEARCH.
+    if (qEnvironmentVariableIsSet("QTGITSTUDIO_OPEN_LEARNING")) {
+        QTimer::singleShot(500, this, [this]() { onLearnModeClicked(); });
+    }
     if (qEnvironmentVariableIsSet("QTGITSTUDIO_OPEN_PRACTICE")) {
         QTimer::singleShot(400, this, [this]() { openPracticeDialog(); });
     }
