@@ -253,6 +253,30 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     // student should never wonder which exercise they are on.
     m_practiceBanner = new PracticeBanner(contentWidget);
     contentLayout->addWidget(m_practiceBanner);
+
+    // A pending merge has to be visible before the user scrolls anywhere. This
+    // banner used to live inside the changes tab, so opening a conflicted
+    // repository showed a clean-looking first screen that said "repository OK".
+    m_conflictBanner = new QFrame(contentWidget);
+    m_conflictBanner->setObjectName(QStringLiteral("conflictSummaryBanner"));
+    m_conflictBanner->setFrameShape(QFrame::StyledPanel);
+    m_conflictBanner->setProperty("role", QStringLiteral("bannerDanger"));
+    m_conflictBanner->setAttribute(Qt::WA_StyledBackground, true);
+    auto *conflictBannerLayout = new QHBoxLayout(m_conflictBanner);
+    conflictBannerLayout->setContentsMargins(8, 4, 8, 4);
+    m_conflictSummaryLabel = new QLabel(m_conflictBanner);
+    m_conflictSummaryLabel->setObjectName(QStringLiteral("conflictSummaryLabel"));
+    m_conflictSummaryLabel->setProperty("role", QStringLiteral("bodyText"));
+    m_conflictSummaryLabel->setProperty("state", QStringLiteral("danger"));
+    conflictBannerLayout->addWidget(m_conflictSummaryLabel);
+    conflictBannerLayout->addStretch();
+    m_resolveConflictsButton = new QPushButton(QStringLiteral("解决冲突"), m_conflictBanner);
+    m_resolveConflictsButton->setObjectName(QStringLiteral("resolveConflictsButton"));
+    m_resolveConflictsButton->setToolTip(QStringLiteral("打开只生成内存方案的冲突解决器。"));
+    conflictBannerLayout->addWidget(m_resolveConflictsButton);
+    m_conflictBanner->hide();
+    contentLayout->addWidget(m_conflictBanner);
+
     contentLayout->addWidget(m_statusCard);
 
     // v4-P1-2 Remote area.
@@ -330,7 +354,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_branchTree = new BranchTreeWidget(this);
     m_branchTree->setObjectName("branchTree");
     m_branchTree->setMinimumHeight(150);
-    m_branchTree->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+    // Cap the height: with a vertical Expanding policy the tree swallowed every
+    // leftover pixel, pushing the changes/history tabs below the fold.
+    m_branchTree->setMaximumHeight(300);
+    m_branchTree->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     m_branchTree->setContextMenuPolicy(Qt::CustomContextMenu);
 
     // v4-P6-15: branch area - [列表] [关系图] tabs.
@@ -535,26 +562,6 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     commitAreaLabel->setProperty("role", QStringLiteral("cardTitle"));
     changesPageLayout->addWidget(commitAreaLabel);
 
-    m_conflictBanner = new QFrame(changesPage);
-    m_conflictBanner->setObjectName(QStringLiteral("conflictSummaryBanner"));
-    m_conflictBanner->setFrameShape(QFrame::StyledPanel);
-    m_conflictBanner->setProperty("role", QStringLiteral("bannerDanger"));
-    m_conflictBanner->setAttribute(Qt::WA_StyledBackground, true);
-    auto *conflictBannerLayout = new QHBoxLayout(m_conflictBanner);
-    conflictBannerLayout->setContentsMargins(8, 4, 8, 4);
-    m_conflictSummaryLabel = new QLabel(m_conflictBanner);
-    m_conflictSummaryLabel->setObjectName(QStringLiteral("conflictSummaryLabel"));
-    m_conflictSummaryLabel->setProperty("role", QStringLiteral("bodyText"));
-    m_conflictSummaryLabel->setProperty("state", QStringLiteral("danger"));
-    conflictBannerLayout->addWidget(m_conflictSummaryLabel);
-    conflictBannerLayout->addStretch();
-    m_resolveConflictsButton = new QPushButton(QStringLiteral("解决冲突"), m_conflictBanner);
-    m_resolveConflictsButton->setObjectName(QStringLiteral("resolveConflictsButton"));
-    m_resolveConflictsButton->setToolTip(QStringLiteral("打开只生成内存方案的冲突解决器。"));
-    conflictBannerLayout->addWidget(m_resolveConflictsButton);
-    m_conflictBanner->hide();
-    changesPageLayout->addWidget(m_conflictBanner);
-
     m_changesTree = new QTreeWidget(changesPage);
     m_changesTree->setObjectName("changesTree");
     m_changesTree->setHeaderLabels({"状态", "文件"});
@@ -569,8 +576,10 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     // v4-P0-R1.3: diff viewer below the change list.
     m_diffViewer = new DiffViewerWidget(changesPage);
     m_diffViewer->setObjectName("fileDiffViewer");
-    m_diffViewer->setMinimumHeight(140);
-    changesPageLayout->addWidget(m_diffViewer, 1);
+    m_diffViewer->setMinimumHeight(200);
+    // Weight the diff above the file list: the list is a short index, the diff
+    // is what the user actually reads, and at equal stretch it showed 4 lines.
+    changesPageLayout->addWidget(m_diffViewer, 2);
     m_changesTab->addTab(changesPage, QStringLiteral("文件变化"));
 
     m_commitHistory = new CommitHistoryWidget(m_changesTab);
@@ -1008,6 +1017,23 @@ void MainWindow::onSnapshotChanged() {
     refreshConflictSummary();
 }
 
+void MainWindow::setConflictStatusInHeader(bool hasConflicts, int count) {
+    if (!m_gitStatusLabel) {
+        return;
+    }
+    if (hasConflicts) {
+        m_gitStatusLabel->setText(
+            QStringLiteral("Git状态：\u26a0 合并未完成（%1 个冲突文件）").arg(count));
+        m_gitStatusLabel->setProperty("state", QStringLiteral("danger"));
+    } else if (m_gitStatusLabel->text().contains(QStringLiteral("合并未完成"))) {
+        // Only retract our own message - never clobber "未初始化" or a
+        // repository-level error that another path just wrote.
+        m_gitStatusLabel->setText(QStringLiteral("Git状态：Git 仓库正常"));
+        m_gitStatusLabel->setProperty("state", QStringLiteral("ok"));
+    }
+    restyle(m_gitStatusLabel);
+}
+
 void MainWindow::refreshConflictSummary() {
     if (!m_conflictService || m_currentProjectPath.isEmpty()) {
         if (m_conflictBanner) {
@@ -1026,6 +1052,7 @@ void MainWindow::refreshConflictSummary() {
         if (m_conflictBanner) {
             m_conflictBanner->hide();
         }
+        setConflictStatusInHeader(false, 0);
         return;
     }
 
@@ -1045,6 +1072,7 @@ void MainWindow::refreshConflictSummary() {
                 if (m_conflictBanner) {
                     m_conflictBanner->hide();
                 }
+                setConflictStatusInHeader(false, 0);
                 return;
             }
             m_conflictSnapshot = std::move(result.snapshot);
@@ -1053,6 +1081,7 @@ void MainWindow::refreshConflictSummary() {
                 QStringLiteral("检测到 %1 个冲突文件").arg(m_conflictSnapshot.conflictCount));
             m_resolveConflictsButton->setEnabled(true);
             m_conflictBanner->show();
+            setConflictStatusInHeader(true, m_conflictSnapshot.conflictCount);
         });
 }
 

@@ -145,6 +145,7 @@ private:
                      std::function<void(bool)> onDone = {});
     void performDeleteBranch(const QString &branch, bool force);
     void refreshConflictSummary();
+    void setConflictStatusInHeader(bool hasConflicts, int count);
     void closeConflictResolver();
     void updateBranchActionState();
     void updateStageActionState();
