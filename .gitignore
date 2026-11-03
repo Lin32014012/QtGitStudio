@@ -22,3 +22,6 @@ demo/
 
 # local UI design sketches (HTML mockups + capture artifacts)
 sketches/
+
+# Portable/deployable build produced by windeployqt
+QtGitStudio-portable/
