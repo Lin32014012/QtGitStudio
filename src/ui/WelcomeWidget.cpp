@@ -46,17 +46,22 @@ QString lastOpenedText(const QString &projectPath) {
     if (!info.exists()) return QString();
     const qint64 seconds =
         info.lastModified().secsTo(QDateTime::currentDateTime());
+    // Keep these short: the project rail is ~110 px wide after the branch pill
+    // and the presence dot take their share, so "24分钟前" gets clipped.
     if (seconds < 60) return QStringLiteral("刚刚");
     if (seconds < 3600) {
-        return QStringLiteral("%1分钟前").arg(seconds / 60);
+        return QStringLiteral("%1分").arg(seconds / 60);
     }
     if (seconds < 86400) {
-        return QStringLiteral("%1小时前").arg(seconds / 3600);
+        return QStringLiteral("%1时").arg(seconds / 3600);
     }
     if (seconds < 7LL * 86400) {
-        return QStringLiteral("%1天前").arg(seconds / 86400);
+        return QStringLiteral("%1天").arg(seconds / 86400);
     }
-    return info.lastModified().toString(QStringLiteral("yyyy-MM-dd"));
+    // The rail is narrow; a full yyyy-MM-dd gets clipped mid-glyph. Keep the
+    // short form here and put the exact timestamp in the tooltip at the call
+    // site.
+    return info.lastModified().toString(QStringLiteral("MM-dd"));
 }
 
 // v4-P6-6: read the checked-out branch from .git/HEAD without running
@@ -495,7 +500,7 @@ QFrame *WelcomeWidget::makeRecentRow(const QString &path) {
     const QString branch = branchOf(path);
     auto *secondaryLabel = new QLabel(
         QFontMetrics(nameLabel->font())
-            .elidedText(QFileInfo(path).absolutePath(), Qt::ElideLeft, 165),
+            .elidedText(QFileInfo(path).absolutePath(), Qt::ElideLeft, 140),
         row);
     secondaryLabel->setToolTip(path);
     secondaryLabel->setProperty("role", QStringLiteral("mono"));
@@ -515,12 +520,25 @@ QFrame *WelcomeWidget::makeRecentRow(const QString &path) {
     tail->setContentsMargins(0, 0, 0, 0);
     if (!opened.isEmpty()) {
         auto *timeLabel = makeLabel(opened, "meta", row);
+        // Preferred (not Ignored): Ignored lets the layout compress the label
+        // to zero and the timestamp disappears entirely. The elided text above
+        // already caps the requested width, so Preferred keeps it visible.
+        timeLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        timeLabel->setMaximumWidth(58);
+        const QString shown = QFontMetrics(timeLabel->font())
+                                  .elidedText(opened, Qt::ElideRight, 52);
+        timeLabel->setText(shown);
+        timeLabel->setToolTip(
+            QFileInfo(path).lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm")));
         timeLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         tail->addWidget(timeLabel, 0, Qt::AlignVCenter);
     }
     // Rows only exist for paths that are still directories, so the dot is
     // green by construction - it marks "present on disk", nothing more.
-    tail->addWidget(makeDot(row, QStringLiteral("ok")), 0, Qt::AlignVCenter);
+    // Fixed policy so a long timestamp can never squeeze it away.
+    QWidget *presenceDot = makeDot(row, QStringLiteral("ok"));
+    presenceDot->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+    tail->addWidget(presenceDot, 0, Qt::AlignVCenter);
     rowLayout->addLayout(tail);
 
     row->installEventFilter(
