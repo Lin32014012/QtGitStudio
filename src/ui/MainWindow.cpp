@@ -254,9 +254,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_practiceBanner = new PracticeBanner(contentWidget);
     contentLayout->addWidget(m_practiceBanner);
 
-    // A pending merge has to be visible before the user scrolls anywhere. This
-    // banner used to live inside the changes tab, so opening a conflicted
-    // repository showed a clean-looking first screen that said "repository OK".
+    // A pending merge belongs above the fold: it is the one piece of state that
+    // changes what the user should do next, so it outranks the status cards.
     m_conflictBanner = new QFrame(contentWidget);
     m_conflictBanner->setObjectName(QStringLiteral("conflictSummaryBanner"));
     m_conflictBanner->setFrameShape(QFrame::StyledPanel);
@@ -1066,7 +1065,18 @@ void MainWindow::refreshConflictSummary() {
                 || serviceGeneration != m_conflictService->repositoryGeneration()) {
                 return;
             }
-            if (result.error.hasError() || !result.snapshot.hasConflicts) {
+            if (result.error.hasError()) {
+                // A failed scan says nothing about whether conflicts exist, so
+                // leave the header alone instead of turning an unknown into a
+                // reassuring "repository OK".
+                m_conflictSnapshot = {};
+                m_conflictSnapshotGeneration = 0;
+                if (m_conflictBanner) {
+                    m_conflictBanner->hide();
+                }
+                return;
+            }
+            if (!result.snapshot.hasConflicts) {
                 m_conflictSnapshot = {};
                 m_conflictSnapshotGeneration = 0;
                 if (m_conflictBanner) {
@@ -1115,11 +1125,16 @@ void MainWindow::onResolveConflicts() {
                 m_conflictSnapshotGeneration = snapshot.hasConflicts ? generation : 0;
                 if (!snapshot.hasConflicts) {
                     m_conflictBanner->hide();
+                    // Resolving the last conflict here must also clear the
+                    // header, otherwise it keeps claiming a merge is pending
+                    // until the next full refresh.
+                    setConflictStatusInHeader(false, 0);
                     return;
                 }
                 m_conflictSummaryLabel->setText(
                     QStringLiteral("检测到 %1 个冲突文件").arg(snapshot.conflictCount));
                 m_conflictBanner->show();
+                setConflictStatusInHeader(true, snapshot.conflictCount);
             });
     connect(dialog, &QObject::destroyed, this, [this, dialog]() {
         if (m_conflictResolverDialog == dialog) {
