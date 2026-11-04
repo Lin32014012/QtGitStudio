@@ -491,6 +491,12 @@ QFrame *WelcomeWidget::makeRecentRow(const QString &path) {
     textLayout->setContentsMargins(0, 0, 0, 0);
     auto *nameLabel = new QLabel(QFileInfo(path).fileName(), row);
     nameLabel->setProperty("role", QStringLiteral("rowName"));
+    // Compressible: a long project name used to widen the entire row, which
+    // pushed the branch pill, timestamp and presence dot past the rail's edge
+    // where they were clipped away entirely.
+    nameLabel->setMinimumWidth(0);
+    nameLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    nameLabel->setToolTip(QFileInfo(path).fileName());
     textLayout->addWidget(nameLabel);
 
     // Secondary line: the path alone, elided from the left because the tail
@@ -504,11 +510,18 @@ QFrame *WelcomeWidget::makeRecentRow(const QString &path) {
         row);
     secondaryLabel->setToolTip(path);
     secondaryLabel->setProperty("role", QStringLiteral("mono"));
+    secondaryLabel->setMinimumWidth(0);
+    secondaryLabel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     textLayout->addWidget(secondaryLabel);
     rowLayout->addLayout(textLayout, 1);
 
     if (!branch.isEmpty()) {
         auto *branchPill = makeLabel(branch, "pillMono", row);
+        // Branch names can be long ("feature/branch-view"); cap and elide so
+        // the pill cannot claim the whole row.
+        branchPill->setMaximumWidth(76);
+        branchPill->setText(QFontMetrics(branchPill->font())
+                                .elidedText(branch, Qt::ElideMiddle, 68));
         branchPill->setToolTip(QStringLiteral("当前分支：%1").arg(branch));
         rowLayout->addWidget(branchPill, 0, Qt::AlignVCenter);
     }
