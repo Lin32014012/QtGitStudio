@@ -1,6 +1,7 @@
 #include <QtTest>
 #include "test_settings_isolation.h"
 #include <QLabel>
+#include <QFrame>
 #include <QCheckBox>
 #include <QDialog>
 #include <QMainWindow>
@@ -139,6 +140,7 @@ private slots:
     void testControllerExists();
     void testEmptyPathRefresh();
     void testValidRepoRefresh();
+    void conflictStatusShowsAndClears();
     void testBranchDisplay();
     void testBranchTreeHierarchy();
     void testBranchSearchAndExpansion();
@@ -367,6 +369,68 @@ void TestMainWindow::testValidRepoRefresh() {
     QLabel *branchLabel = window.findChild<QLabel *>("branchLabel");
     QVERIFY(branchLabel != nullptr);
     QCOMPARE(branchLabel->text(), QString("当前分支：main"));
+}
+
+
+void TestMainWindow::conflictStatusShowsAndClears() {
+    // A repository carrying a real unresolved merge, kept separate from m_repo
+    // so other cases still see a clean tree.
+    GitTestRepository repo;
+    QVERIFY(repo.isValid());
+    const QString dir = repo.path();
+
+    auto writeApp = [&](const QString &text) {
+        QFile f(dir + "/app.js");
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write(text.toUtf8());
+        f.close();
+    };
+    auto git = [&](const QStringList &args) {
+        return repo.runGit(QStringList{"-C", dir} + args);
+    };
+
+    writeApp("base\n");
+    QVERIFY(git({"add", "app.js"}));
+    QVERIFY(git({"commit", "-m", "base"}));
+
+    QVERIFY(git({"checkout", "-b", "side"}));
+    writeApp("side\n");
+    QVERIFY(git({"commit", "-am", "side"}));
+
+    QVERIFY(git({"checkout", "main"}));
+    writeApp("main\n");
+    QVERIFY(git({"commit", "-am", "main"}));
+
+    // Expected to fail: the two sides touch the same line.
+    repo.runGit(QStringList{"-C", dir, "merge", "side"});
+
+    MainWindow window;
+    switchToWorkspace(window);
+    // Go through the real open path: refreshConflictSummary keys off
+    // m_currentProjectPath, which only onProjectSelected sets.
+    QMetaObject::invokeMethod(&window, "onProjectSelected", Qt::DirectConnection,
+                              Q_ARG(QString, dir));
+
+    auto *status = window.findChild<QLabel *>("gitStatusLabel");
+    QVERIFY(status != nullptr);
+    auto *banner = window.findChild<QFrame *>("conflictSummaryBanner");
+    QVERIFY(banner != nullptr);
+
+    // Both the header and the banner must announce the pending merge; before
+    // the fix the header kept claiming the repository was fine.
+    QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("合并未完成")), 8000);
+    QCOMPARE(status->property("state").toString(), QStringLiteral("danger"));
+    QTRY_VERIFY_WITH_TIMEOUT(!banner->isHidden(), 8000);
+
+    // Resolving the conflict must retract both, not just the banner.
+    writeApp("resolved\n");
+    QVERIFY(git({"add", "app.js"}));
+    QVERIFY(git({"commit", "-m", "merge side"}));
+    window.controller()->refresh();
+
+    QTRY_VERIFY_WITH_TIMEOUT(status->text().contains(QStringLiteral("仓库正常")), 10000);
+    QTRY_VERIFY_WITH_TIMEOUT(banner->isHidden(), 8000);
+    QCOMPARE(status->property("state").toString(), QStringLiteral("ok"));
 }
 
 void TestMainWindow::testBranchDisplay() {

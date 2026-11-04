@@ -234,6 +234,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     statusLayout->addWidget(m_projectLabel, 0, 0);
 
     m_gitStatusLabel = new QLabel("Git状态：--", this);
+    m_gitStatusLabel->setObjectName("gitStatusLabel");
     m_gitStatusLabel->setWordWrap(true);
     m_gitStatusLabel->setProperty("role", QStringLiteral("bodyText"));
     statusLayout->addWidget(m_gitStatusLabel, 0, 1);
