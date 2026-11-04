@@ -103,6 +103,15 @@ void TestPracticeBanner::checkReportsIncompleteThenPasses() {
     check->click();
     QVERIFY2(banner.resultText().contains(QStringLiteral("完成")),
              qPrintable(banner.resultText()));
+
+    // Text alone is not the success feedback a learner sees: the label has to
+    // be visible and carry the "ok" state that paints it green. A pass that
+    // writes the right string into a hidden label looks like nothing happened.
+    auto *result = banner.findChild<QLabel *>(QStringLiteral("practiceBannerResult"));
+    QVERIFY2(result != nullptr, "result label missing");
+    QVERIFY2(!result->isHidden(), "pass recorded but result label still hidden");
+    QCOMPARE(result->property("state").toString(), QStringLiteral("ok"));
+    QCOMPARE(passedSpy.count(), 1);
     QCOMPARE(passedSpy.count(), 1);
     QCOMPARE(passedSpy.first().first().toString(), QStringLiteral("first-commit"));
 

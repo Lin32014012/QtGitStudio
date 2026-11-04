@@ -814,6 +814,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
             const QString id = qEnvironmentVariable("QTGITSTUDIO_PRACTICE_ID");
             if (m_practiceBanner && !m_currentProjectPath.isEmpty()) {
                 m_practiceBanner->setPractice(id, m_currentProjectPath);
+                // Screenshot hook: run the verdict so the pass state can be
+                // captured without clicking (synthetic clicks do not reach a
+                // window the OS refuses to focus).
+                if (qEnvironmentVariableIsSet("QTGITSTUDIO_PRACTICE_AUTOCHECK")) {
+                    QTimer::singleShot(600, this, [this]() {
+                        if (m_practiceBanner) {
+                            m_practiceBanner->check();
+                        }
+                    });
+                }
             }
         });
     }
@@ -1310,6 +1320,13 @@ void MainWindow::loadProject(
                 }
                 showWorkspace();
                 completeRepositoryTransition(true);
+                // The snapshot-driven conflict scan can finish BEFORE this
+                // callback (which also waits for the branch enumeration), and
+                // the baseline written above would then overwrite a real
+                // "merge pending" verdict. Re-scanning here makes the conflict
+                // verdict the last writer again; on a clean repository it just
+                // re-asserts "repository OK".
+                refreshConflictSummary();
                 onRefreshRemotes();
                 if (feedbackButton) {
                     ActionButtonFeedback::setReady(feedbackButton, true);
@@ -1488,6 +1505,14 @@ void MainWindow::clearRepositorySession() {
     m_cherryPickService->setWorkingDirectory(QString());
     m_rebaseService->setWorkingDirectory(QString());
     m_bisectService->setWorkingDirectory(QString());
+    // No repository means no conflict verdict either: leaving the previous
+    // repository's "merge pending" text here reported conflicts for a repo
+    // that is no longer open.
+    if (m_gitStatusLabel) {
+        m_gitStatusLabel->setText(QStringLiteral("Git状态：--"));
+        m_gitStatusLabel->setProperty("state", QString());
+        restyle(m_gitStatusLabel);
+    }
     updateRemoteButtonsEnabled();
     updateCommitActionState();
 }

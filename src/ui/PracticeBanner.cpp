@@ -7,6 +7,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QDebug>
 #include <QSettings>
 #include <QVBoxLayout>
 
@@ -105,6 +106,18 @@ void PracticeBanner::toggleHint() {
 
 void PracticeBanner::check() {
     if (m_practiceId.isEmpty() || m_repoPath.isEmpty()) {
+        // An inert button is indistinguishable from a broken one: say why
+        // instead of returning without a word.
+        qWarning() << "PracticeBanner::check without a bound practice;"
+                   << "id=" << m_practiceId << "repo=" << m_repoPath;
+        if (m_result) {
+            m_result->setText(
+                QStringLiteral("这一关还没有绑定到练习仓库，无法检查。"
+                               "请在「学习模式 → 动手练习」里重新开始本关。"));
+            m_result->setProperty("state", QStringLiteral("warn"));
+            Theme::restyle(m_result);
+            m_result->show();
+        }
         return;
     }
     const PracticeCheck check = PracticeService::check(m_practiceId, m_repoPath);
@@ -122,6 +135,15 @@ void PracticeBanner::check() {
         // agree about progress.
         QSettings settings;
         settings.setValue(QString::fromLatin1(kPassedKey) + m_practiceId, true);
+        // Restate the verdict where the learner is looking: a green hint line
+        // alone is easy to miss when the eye is still on the button.
+        m_title->setText(QStringLiteral("\u2713 已通过 · %1").arg(
+            PracticeService::definition(m_practiceId).title));
+        setProperty("state", QStringLiteral("ok"));
+        Theme::restyle(this);
         emit practicePassed(m_practiceId);
+    } else {
+        setProperty("state", QString());
+        Theme::restyle(this);
     }
 }

@@ -571,6 +571,14 @@ QFrame[role="strip"] {
     border-radius: 10px;
 }
 
+/* A cleared exercise repaints the whole strip: a single green hint line is
+   too easy to miss while the eye is still on the button that was just
+   pressed. */
+QFrame[role="strip"][state="ok"] {
+    background: #ECFDF5;
+    border-color: #6EE7B7;
+}
+
 QFrame[role="action"] {
     background: #FFFFFF;
     border: 1px solid #E4E8F0;

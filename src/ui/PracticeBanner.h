@@ -28,10 +28,13 @@ signals:
     // Emitted when a check passes, so the window can celebrate / move on.
     void practicePassed(const QString &practiceId);
 
-private:
+public slots:
+    // Both are plain button actions; public so a QA hook (and any future
+    // keyboard shortcut) can trigger them without driving the mouse.
     void check();
     void toggleHint();
 
+private:
     QLabel *m_title = nullptr;
     QLabel *m_result = nullptr;
     QPushButton *m_hintButton = nullptr;
