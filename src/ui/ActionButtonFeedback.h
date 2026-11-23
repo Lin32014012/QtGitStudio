@@ -15,7 +15,8 @@ public:
     static void configure(
         QPushButton *button,
         const Palette &palette,
-        const QStringList &feedbackTexts = {});
+        const QStringList &feedbackTexts = {},
+        const QString &variantOverride = QString());
     static void setReady(QPushButton *button, bool ready);
     static void showBusy(QPushButton *button, const QString &text);
     static void showSuccess(QPushButton *button, const QString &text, int durationMs = 1200);

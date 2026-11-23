@@ -86,30 +86,6 @@ QLabel[role="sectionHeading"] {
     padding: 5px 9px;
 }
 
-QPushButton[role="learn"] {
-    background: #F0FDF4;
-    color: #15803D;
-    border: 1px solid #BBF7D0;
-    font-weight: 600;
-    padding: 9px 14px;
-    font-size: 14px;
-}
-
-QPushButton[role="learn"]:hover {
-    background: #DCFCE7;
-    border-color: #86EFAC;
-}
-
-QPushButton[role="learn"]:pressed {
-    background: #BBF7D0;
-}
-
-QPushButton[role="learn"]:disabled {
-    background: #F3F4F6;
-    color: #9CA3AF;
-    border-color: #E5E7EB;
-}
-
 /* File-status text inside the changes tree keeps semantic colours. */
 QLabel[role="statusPill"] {
     font-size: 11px;
@@ -269,6 +245,16 @@ QPushButton[variant="teal"]:pressed { background: #0B7471; }
 QPushButton[variant="slate"] { background: #64748B; }
 QPushButton[variant="slate"]:hover { background: #475569; }
 QPushButton[variant="slate"]:pressed { background: #334155; }
+
+/* Secondary toolbar variant: an outline button that reads as a peer of its
+   neighbours. The header row's actions are navigation, not primary actions -
+   solid fills there competed with the actual commit button.
+   Kept on single lines to match the other variants (and the presentation
+   test, which asserts the " { background:" shape). */
+QPushButton[variant="ghost"] { background: #FFFFFF; color: #3B4453; border: 1px solid #D8DEE7; font-weight: 500; }
+QPushButton[variant="ghost"]:hover { background: #F5F7FA; border-color: #C3CBD6; color: #171A1F; }
+QPushButton[variant="ghost"]:pressed { background: #EDF0F5; }
+QPushButton[variant="ghost"]:focus { border-color: #93B4F5; }
 
 QPushButton[variant]:disabled {
     background: #E5E7EB;

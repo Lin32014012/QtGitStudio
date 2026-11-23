@@ -138,6 +138,7 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     
     // Header with switch project button
     QHBoxLayout *headerLayout = new QHBoxLayout();
+    headerLayout->setSpacing(8);
     m_goHomeButton = new QPushButton(QStringLiteral("返回首页"), this);
     m_goHomeButton->setObjectName("goHomeButton");
     m_goHomeButton->setToolTip("返回欢迎页，当前项目不会被关闭。");
@@ -163,7 +164,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     ActionButtonFeedback::configure(
         m_switchProjectButton,
         {"#64748B", "#475569", "#334155"},
-        {"正在打开…", "打开成功", "打开失败"});
+        {"正在打开…", "打开成功", "打开失败"},
+        QStringLiteral("ghost"));
     m_switchProjectButton->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     headerLayout->addWidget(m_switchProjectButton);
     
@@ -173,7 +175,8 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     ActionButtonFeedback::configure(
         m_refreshButton,
         {"#0D6EFD", "#0B5ED7", "#084298"},
-        {"正在刷新…", "刷新成功", "刷新失败"});
+        {"正在刷新…", "刷新成功", "刷新失败"},
+        QStringLiteral("ghost"));
     m_refreshButton->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     headerLayout->addWidget(m_refreshButton);
 
@@ -186,10 +189,16 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     m_learnButton->setObjectName("learnButton");
     m_learnButton->setToolTip("学习模式：Git 基础与 QtGitStudio 操作指南。");
     m_learnButton->setCursor(Qt::PointingHandCursor);
-    // v4-P6-11/12/13: same sizing family as the other header buttons
-    // (padding 9px 14px / radius 6px / 14px) with a soft green
-    // semantic; full hover/pressed/disabled states.
-    m_learnButton->setProperty("role", QStringLiteral("learn"));
+    // Same ghost family as its neighbours: green fill here read as a promo
+    // badge and gave the row three competing colour languages.
+    ActionButtonFeedback::configure(
+        m_learnButton,
+        {"#15803D", "#166534", "#14532D"},
+        {},
+        QStringLiteral("ghost"));
+    // configure() asks for Expanding width; in this row that lets the button
+    // swallow every spare pixel. Match its neighbours, which are Preferred.
+    m_learnButton->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     headerLayout->addWidget(m_learnButton);
     workspaceLayout->addLayout(headerLayout);
 

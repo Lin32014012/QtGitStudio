@@ -46,14 +46,17 @@ QString variantFor(const QString &normalColor) {
 void ActionButtonFeedback::configure(
     QPushButton *button,
     const Palette &palette,
-    const QStringList &feedbackTexts) {
+    const QStringList &feedbackTexts,
+    const QString &variantOverride) {
     button->setProperty("normalText", button->text());
     button->setProperty("feedbackToken", 0);
     button->setProperty("feedbackActive", false);
     button->setProperty("busy", false);
     button->setProperty("result", QString());
     button->setProperty("readyWhenIdle", button->isEnabled());
-    button->setProperty("variant", variantFor(palette.normal));
+    button->setProperty("variant", variantOverride.isEmpty()
+                                       ? variantFor(palette.normal)
+                                       : variantOverride);
     button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
     int widestText = button->fontMetrics().horizontalAdvance(button->text());
@@ -61,7 +64,7 @@ void ActionButtonFeedback::configure(
         widestText = qMax(widestText, button->fontMetrics().horizontalAdvance(text));
     }
     button->setMinimumWidth(widestText + 34);
-    button->setMinimumHeight(qMax(button->minimumHeight(), 40));
+    button->setMinimumHeight(qMax(button->minimumHeight(), 34));
     setReady(button, button->isEnabled());
     refreshStyle(button);
 }
