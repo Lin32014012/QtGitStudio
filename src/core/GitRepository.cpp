@@ -26,9 +26,11 @@ QString GitRepository::workingDirectory() const {
     return m_executor->workingDirectory();
 }
 
+// -z is required: without it git C-quotes non-ASCII paths and packs a rename's
+// two paths into one tab-separated line. See GitStatusParser.
 GitSnapshot GitRepository::status() {
     m_lastError = GitError();
-    auto result = m_executor->execute("status", QStringList() << "--porcelain=v2");
+    auto result = m_executor->execute("status", QStringList() << "--porcelain=v2" << "-z");
     if (result.error.hasError()) {
         m_lastError = result.error;
         return GitSnapshot();
@@ -76,7 +78,7 @@ void GitRepository::snapshotAsync(SnapshotCompletion completion) {
     requestExecutor->setExtraEnvironment(m_executor->extraEnvironment());
     requestExecutor->executeAsync(
         "status",
-        {"--porcelain=v2"},
+        {"--porcelain=v2", "-z"},
         [requestExecutor, completion](GitCommandExecutor::Result statusResult) {
             if (statusResult.error.hasError()) {
                 requestExecutor->deleteLater();

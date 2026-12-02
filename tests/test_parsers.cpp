@@ -12,6 +12,10 @@ private slots:
     void testStatusParserRenamed();
     void testStatusParserConflict();
     void testStatusParserUntracked();
+    void testStatusParserChinesePath();
+    void testStatusParserPathWithSpaces();
+    void testStatusParserRenameWithSpaces();
+    void testStatusParserUnmergedAAandDD();
     void testDiffParserAdd();
     void testDiffParserDelete();
     void testDiffParserRename();
@@ -22,7 +26,8 @@ private slots:
 };
 
 void TestParsers::testStatusParserModified() {
-    QByteArray input = "1 .M N... 100644 100644 100644 abc123 def456 file.txt\n";
+    QByteArray input("1 .M N... 100644 100644 100644 abc123 def456 file.txt");
+    input.append('\0');
     GitSnapshot snap = GitStatusParser::parse(input);
     QCOMPARE(snap.files.size(), 1);
     QCOMPARE(snap.files[0].status, FileStatus::Modified);
@@ -30,7 +35,8 @@ void TestParsers::testStatusParserModified() {
 }
 
 void TestParsers::testStatusParserAdded() {
-    QByteArray input = "1 A. N... 000000 100644 100000 abc123 def456 new.txt\n";
+    QByteArray input("1 A. N... 000000 100644 100000 abc123 def456 new.txt");
+    input.append('\0');
     GitSnapshot snap = GitStatusParser::parse(input);
     QCOMPARE(snap.files.size(), 1);
     QCOMPARE(snap.files[0].status, FileStatus::Added);
@@ -38,7 +44,8 @@ void TestParsers::testStatusParserAdded() {
 }
 
 void TestParsers::testStatusParserDeleted() {
-    QByteArray input = "1 D. N... 100644 000000 000000 abc123 000000 old.txt\n";
+    QByteArray input("1 D. N... 100644 000000 000000 abc123 000000 old.txt");
+    input.append('\0');
     GitSnapshot snap = GitStatusParser::parse(input);
     QCOMPARE(snap.files.size(), 1);
     QCOMPARE(snap.files[0].status, FileStatus::Deleted);
@@ -46,15 +53,21 @@ void TestParsers::testStatusParserDeleted() {
 }
 
 void TestParsers::testStatusParserRenamed() {
-    QByteArray input = "2 R. N... 100644 100644 100644 abc123 def456 R100 old.txt new.txt\n";
+    QByteArray input;
+    input.append("2 R. N... 100644 100644 100644 abc123 def456 R100 new.txt");
+    input.append('\0');
+    input.append("old.txt");
+    input.append('\0');
     GitSnapshot snap = GitStatusParser::parse(input);
     QCOMPARE(snap.files.size(), 1);
     QCOMPARE(snap.files[0].status, FileStatus::Renamed);
     QCOMPARE(snap.files[0].path, QString("new.txt"));
+    QCOMPARE(snap.files[0].oldPath, QString("old.txt"));
 }
 
 void TestParsers::testStatusParserConflict() {
-    QByteArray input = "1 UU N... 100644 100644 100644 abc123 def456 conflict.txt\n";
+    QByteArray input("u UU N... 100644 100644 100644 100644 abc123 def456 ghi789 conflict.txt");
+    input.append('\0');
     GitSnapshot snap = GitStatusParser::parse(input);
     QCOMPARE(snap.files.size(), 1);
     QCOMPARE(snap.files[0].status, FileStatus::Conflict);
@@ -62,12 +75,71 @@ void TestParsers::testStatusParserConflict() {
 }
 
 void TestParsers::testStatusParserUntracked() {
-    QByteArray input = "1 ?? N... 000000 000000 000000 000000 000000 untracked.txt\n";
+    QByteArray input("? untracked.txt");
+    input.append('\0');
     GitSnapshot snap = GitStatusParser::parse(input);
     QCOMPARE(snap.files.size(), 1);
     QCOMPARE(snap.files[0].status, FileStatus::Untracked);
     QCOMPARE(snap.files[0].path, QString("untracked.txt"));
 }
+
+// A non-ASCII path arrives as raw UTF-8 under -z. Without -z git C-quotes it
+// to "\344\270\255..." and the entry is unusable.
+void TestParsers::testStatusParserChinesePath() {
+    QByteArray input("? ");
+    input.append(QString::fromUtf8("\xe4\xb8\xad\xe6\x96\x87\xe6\x96\x87\xe4\xbb\xb6.txt").toUtf8());
+    input.append('\0');
+    GitSnapshot snap = GitStatusParser::parse(input);
+    QCOMPARE(snap.files.size(), 1);
+    QCOMPARE(snap.files[0].status, FileStatus::Untracked);
+    QCOMPARE(snap.files[0].path, QString::fromUtf8("\xe4\xb8\xad\xe6\x96\x87\xe6\x96\x87\xe4\xbb\xb6.txt"));
+}
+
+// A path may contain spaces, so it must be read from its fixed offset and
+// re-joined, never taken as the last whitespace-separated field.
+void TestParsers::testStatusParserPathWithSpaces() {
+    QByteArray input("1 .M N... 100644 100644 100644 abc123 def456 my file.txt");
+    input.append('\0');
+    GitSnapshot snap = GitStatusParser::parse(input);
+    QCOMPARE(snap.files.size(), 1);
+    QCOMPARE(snap.files[0].path, QString("my file.txt"));
+}
+
+// Both paths of a rename can contain spaces; the second comes from its own
+// NUL field and must not be swallowed as a record.
+void TestParsers::testStatusParserRenameWithSpaces() {
+    QByteArray input;
+    input.append("2 R. N... 100644 100644 100644 abc123 def456 R100 renamed base.txt");
+    input.append('\0');
+    input.append("base.txt");
+    input.append('\0');
+    input.append("? untouched.txt");
+    input.append('\0');
+    GitSnapshot snap = GitStatusParser::parse(input);
+    QCOMPARE(snap.files.size(), 2);
+    QCOMPARE(snap.files[0].status, FileStatus::Renamed);
+    QCOMPARE(snap.files[0].path, QString("renamed base.txt"));
+    QCOMPARE(snap.files[0].oldPath, QString("base.txt"));
+    QCOMPARE(snap.files[1].path, QString("untouched.txt"));
+}
+
+// AA (both added) and DD (both deleted) are unmerged states. They must be
+// recognised as conflicts via the record type, not by comparing XY letters in
+// an order where 'A' or 'D' can win before 'U'.
+void TestParsers::testStatusParserUnmergedAAandDD() {
+    QByteArray input;
+    input.append("u AA N... 100644 100644 100644 100644 abc123 def456 ghi789 both added.txt");
+    input.append('\0');
+    input.append("u DD N... 100644 100644 100644 100644 abc123 def456 ghi789 both deleted.txt");
+    input.append('\0');
+    GitSnapshot snap = GitStatusParser::parse(input);
+    QCOMPARE(snap.files.size(), 2);
+    QCOMPARE(snap.files[0].status, FileStatus::Conflict);
+    QCOMPARE(snap.files[0].path, QString("both added.txt"));
+    QCOMPARE(snap.files[1].status, FileStatus::Conflict);
+    QCOMPARE(snap.files[1].path, QString("both deleted.txt"));
+}
+
 
 void TestParsers::testDiffParserAdd() {
     QByteArray input = "5\t0\tfile.txt\n";
