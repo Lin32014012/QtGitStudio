@@ -78,9 +78,35 @@ else if (X == 'U' || Y == 'U')  → Conflict
 二者永远不会到达冲突分支。后果是：当两名开发者同时新建同名文件、或同时删除
 同一文件后合并时，工具显示"Git 仓库正常"，冲突解决入口不出现。
 
-这两种状态在真实协作中并不罕见，属于核心能力的盲区。修复方式是把 unmerged
-状态（`UU`/`AA`/`DD`/`AU`/`UA`/`DU`/`UD`）统一前置识别，改动量很小，但需要在
-修复后补充对应的解析测试。
+需要说明的是，系统内对 unmerged 状态存在两套解析路径：冲突扫描服务
+`GitConflictService` 使用独立的 `GitConflictParser`，该解析器能够正确识别
+`UU`/`AA`/`DD`；而文件变化列表使用 `GitStatusParser`，即上表中存在误判的实现。
+问题之所以表现为"完全不可见"而不是"列表状态错、横幅仍正确"，是因为冲突扫描的
+触发条件依赖文件列表的分类结果：
+
+```cpp
+const bool reportsConflict = std::any_of(
+    snapshot.files.cbegin(), snapshot.files.cend(), [](const auto &file) {
+        return file.status == FileStatus::Conflict;
+    });
+if (!reportsConflict) { /* 隐藏横幅并返回 */ }
+```
+
+`snapshot.files` 由 `GitStatusParser` 产生。当 `AA`/`DD` 被归类为 Added/Deleted 时，
+`reportsConflict` 为假，冲突扫描根本不会启动，`GitConflictParser` 即使实现正确
+也没有机会被执行。
+
+因此该缺陷包含两道关卡：第一道是分类错误（真正的缺陷），第二道是**把分类结果
+当作扫描的准入条件**（放大了缺陷的影响范围，使其从"状态标记不准"升级为"整条
+功能不可见"）。
+
+修复方案相应地分为两层：
+
+1. 把 unmerged 状态（`UU`/`AA`/`DD`/`AU`/`UA`/`DU`/`UD`）在 `GitStatusParser`
+   中前置识别，改动量很小，需补充对应的解析测试；
+2. 冲突扫描的准入条件不再依赖文件列表的状态字段，改用
+   `git ls-files -u` 或 `GitConflictParser` 的直接输出判定，使该功能不再受
+   文件列表分类正确性的影响。
 
 **D-02：状态写入的时序竞争**
 
